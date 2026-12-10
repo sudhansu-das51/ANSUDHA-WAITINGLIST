@@ -2,11 +2,54 @@
  * ==============================================================================
  * ANSUDHA — Heritage Waiting List
  * Main Frontend Controller (Vanilla JavaScript)
+ * 1-Step Registration with Multi-Layer Anti-Bot & Fake-Entry Protection
  * ==============================================================================
  */
 
+const DISPOSABLE_EMAIL_DOMAINS = new Set([
+  'mailinator.com', 'tempmail.com', 'temp-mail.org', '10minutemail.com',
+  '10minutemail.net', 'guerrillamail.com', 'guerrillamailblock.com',
+  'guerrillamail.org', 'guerrillamail.net', 'yopmail.com', 'yopmail.fr',
+  'yopmail.net', 'trashmail.com', 'trashmail.net', 'fakeinbox.com',
+  'sharklasers.com', 'getnada.com', 'dispostable.com', 'maildrop.cc',
+  'mintemail.com', 'throwawaymail.com', 'mohmal.com', 'emailondeck.com',
+  'tempail.com', 'burnermail.io', 'mailnesia.com', 'spamgourmet.com',
+  'mytemp.email', 'tmpmail.org', 'tmpmail.net', 'tempr.email',
+  'dropmail.me', 'mailcatch.com', 'spam4.me', 'example.com',
+  'example.org', 'example.net', 'test.com', 'invalid.com', 'domain.com'
+]);
+
+const EMAIL_TYPO_SUGGESTIONS = {
+  'gmial.com': 'gmail.com',
+  'gmal.com': 'gmail.com',
+  'gamil.com': 'gmail.com',
+  'gnail.com': 'gmail.com',
+  'gmai.com': 'gmail.com',
+  'gmail.con': 'gmail.com',
+  'gmail.co': 'gmail.com',
+  'gmail.cm': 'gmail.com',
+  'yaho.com': 'yahoo.com',
+  'yahoo.con': 'yahoo.com',
+  'yhoo.com': 'yahoo.com',
+  'hotmal.com': 'hotmail.com',
+  'hotmai.com': 'hotmail.com',
+  'hotmail.con': 'hotmail.com',
+  'outlok.com': 'outlook.com',
+  'outllok.com': 'outlook.com',
+  'outlook.con': 'outlook.com'
+};
+
+const FAKE_LOCAL_WORDS = new Set([
+  'test', 'testing', 'fake', 'asdf', 'qwerty', 'admin', 'null',
+  'none', 'noreply', 'no-reply', 'spam', 'bot', 'demo', 'sample'
+]);
+
+const RATE_LIMIT_KEY = 'ansudha_submit_timestamps';
+const RATE_LIMIT_WINDOW_MS = 2 * 60 * 1000; // 2 minutes
+const RATE_LIMIT_MAX_ATTEMPTS = 3;
+const MIN_HUMAN_FILL_MS = 1200; // Bots submit almost instantaneously (< 1.2s)
+
 document.addEventListener('DOMContentLoaded', () => {
-  // Detect current page
   const waitlistForm = document.getElementById('waitlist-form');
   const successPageContainer = document.getElementById('success-page');
 
@@ -21,154 +64,127 @@ document.addEventListener('DOMContentLoaded', () => {
 
 /**
  * ==============================================================================
- * 1. LANDING PAGE FORM & OTP CONTROLLER
+ * 1. LANDING PAGE 1-STEP FORM & ANTI-BOT CONTROLLER
  * ==============================================================================
  */
 function initWaitlistLandingPage() {
-  // Step Containers
-  const stepRegistration = document.getElementById('step-registration');
-  const stepOtp = document.getElementById('step-otp');
-
-  // Step 1: Form Elements
   const registrationForm = document.getElementById('waitlist-form');
   const nameInput = document.getElementById('full-name');
   const emailInput = document.getElementById('email-address');
+  const honeypotInput = document.getElementById('website-url');
   const submitBtn = document.getElementById('submit-btn');
   const formStatus = document.getElementById('form-status');
 
-  // Step 1: Input Error Message Elements
   const nameError = document.getElementById('name-error');
   const emailError = document.getElementById('email-error');
 
-  // Step 2: OTP Elements
-  const otpForm = document.getElementById('otp-form');
-  const otpBoxes = [
-    document.getElementById('otp-1'),
-    document.getElementById('otp-2'),
-    document.getElementById('otp-3'),
-    document.getElementById('otp-4')
-  ];
-  const otpTargetDisplay = document.getElementById('otp-target-display');
-  const otpStatus = document.getElementById('otp-status');
-  const verifyOtpBtn = document.getElementById('verify-otp-btn');
-  const resendOtpBtn = document.getElementById('resend-otp-btn');
-  const resendTimerSpan = document.getElementById('resend-timer');
-  const otpBackBtn = document.getElementById('otp-back-btn');
+  let formLoadedAt = Date.now();
 
-  // State
-  let pendingSubmission = null;
-  let resendInterval = null;
-
-  // Completely resets forms, state, and buttons back to clean Step 1
   function resetToFreshRegistration() {
-    if (resendInterval) {
-      clearInterval(resendInterval);
-      resendInterval = null;
-    }
-
-    // 1. Reset inputs
     if (registrationForm) registrationForm.reset();
     if (nameInput) nameInput.value = '';
     if (emailInput) emailInput.value = '';
+    if (honeypotInput) honeypotInput.value = '';
 
-    // 2. Clear field error states
     clearFieldError(nameInput, nameError);
     clearFieldError(emailInput, emailError);
     hideFormStatus(formStatus);
-    hideFormStatus(otpStatus);
 
-    // 3. Reset buttons
     setButtonLoading(submitBtn, false, 'JOIN THE WAITING LIST');
     if (submitBtn) submitBtn.disabled = false;
-    setButtonLoading(verifyOtpBtn, false, 'VERIFY & CONFIRM');
-    if (verifyOtpBtn) verifyOtpBtn.disabled = false;
 
-    // 4. Reset OTP boxes & timer
-    resetOtpInputs();
-    if (resendOtpBtn) {
-      resendOtpBtn.disabled = true;
-      resendOtpBtn.innerHTML = 'Resend in <span id="resend-timer">60</span>s';
-    }
-
-    // 5. Restore Step 1 view & hide OTP Step 2
-    if (stepRegistration) stepRegistration.style.display = 'block';
-    if (stepOtp) stepOtp.style.display = 'none';
-
-    // 6. Reset state
-    pendingSubmission = null;
+    formLoadedAt = Date.now();
   }
 
-  // Reset to fresh state on initial page load
   resetToFreshRegistration();
 
-  // Reset when user returns via Browser Back Button or BFCache
+  // Reset form cleanly if user returns via Browser Back Button / BFCache
   window.addEventListener('pageshow', () => {
     resetToFreshRegistration();
   });
 
-  // Clear errors when the user types
+  // Clear inline errors on typing
   nameInput.addEventListener('input', () => clearFieldError(nameInput, nameError));
   emailInput.addEventListener('input', () => clearFieldError(emailInput, emailError));
 
-  // ==========================================
-  // STEP 1: FORM SUBMISSION -> REQUEST OTP
-  // ==========================================
   registrationForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     hideFormStatus(formStatus);
 
-    const nameVal = nameInput.value.trim();
-    const emailVal = emailInput.value.trim();
+    // ------------------------------------------
+    // ANTI-BOT LAYER 1: Honeypot Trap
+    // ------------------------------------------
+    if (honeypotInput && honeypotInput.value.trim() !== '') {
+      showFormStatus(
+        formStatus,
+        "Automated bot submission blocked. Please fill out the form manually.",
+        'error'
+      );
+      return;
+    }
 
-    // 1. Validate Full Name
+    // ------------------------------------------
+    // ANTI-BOT LAYER 2: Minimum Human Fill Time
+    // ------------------------------------------
+    if (Date.now() - formLoadedAt < MIN_HUMAN_FILL_MS) {
+      showFormStatus(
+        formStatus,
+        "Submission was too fast. Please wait a moment and try again.",
+        'error'
+      );
+      return;
+    }
+
+    // ------------------------------------------
+    // ANTI-BOT LAYER 3: Browser Rate Limit
+    // ------------------------------------------
+    if (isRateLimited()) {
+      showFormStatus(
+        formStatus,
+        "Too many attempts detected. Please wait 2 minutes before trying again.",
+        'error'
+      );
+      return;
+    }
+
+    // ------------------------------------------
+    // ANTI-FAKE LAYER 4: Strict Name & Email Checks
+    // ------------------------------------------
     const isNameValid = validateName(nameInput, nameError);
-
-    // 2. Validate Email Address (Required)
     const isEmailValid = validateEmailFormat(emailInput, emailError);
 
     if (!isNameValid || !isEmailValid) {
       if (!isNameValid) nameInput.focus();
-      else if (!isEmailValid) emailInput.focus();
+      else emailInput.focus();
       return;
     }
 
-    // 3. Set Loading State
-    setButtonLoading(submitBtn, true, 'SENDING CODE...');
+    recordSubmissionAttempt();
 
-    const formData = {
-      fullName: nameVal,
-      email: emailVal.toLowerCase()
-    };
+    const nameVal = nameInput.value.trim().replace(/\s+/g, ' ');
+    const emailVal = emailInput.value.trim().toLowerCase();
+
+    setButtonLoading(submitBtn, true, 'JOINING WAITLIST...');
 
     try {
-      // Request 4-digit OTP from backend
-      const result = await window.AnsudhaSupabase.requestOtp(formData);
+      const result = await window.AnsudhaSupabase.register({
+        fullName: nameVal,
+        email: emailVal
+      });
 
       if (result.success) {
-        // Save pending data
-        pendingSubmission = {
-          formData,
-          target: result.target,
-          channel: result.channel
-        };
+        try {
+          sessionStorage.setItem('ansudha_subscriber', JSON.stringify({
+            name: nameVal,
+            email: emailVal
+          }));
+        } catch (_) {}
 
-        setButtonLoading(submitBtn, false);
+        const params = new URLSearchParams();
+        params.set('name', nameVal);
+        params.set('email', emailVal);
 
-        // Transition from Step 1 to Step 2 (OTP Verification)
-        stepRegistration.style.display = 'none';
-        stepOtp.style.display = 'block';
-
-        // Update target display (e.g. su***@gmail.com)
-        if (otpTargetDisplay) {
-          otpTargetDisplay.textContent = result.maskedTarget || formData.email;
-        }
-
-        // Reset and focus OTP boxes
-        resetOtpInputs();
-        if (otpBoxes[0]) otpBoxes[0].focus();
-
-        // Start Resend Timer
-        startResendTimer();
+        window.location.href = `success.html?${params.toString()}`;
       } else if (result.isDuplicate) {
         setButtonLoading(submitBtn, false);
         showFormStatus(
@@ -180,270 +196,152 @@ function initWaitlistLandingPage() {
         setButtonLoading(submitBtn, false);
         showFormStatus(
           formStatus,
-          result.error || "Unable to send verification code. Please check your connection and try again.",
+          result.error || "Unable to complete your registration right now. Please try again.",
           'error'
         );
       }
     } catch (err) {
-      console.error('[ANSUDHA] Request OTP Error:', err);
+      console.error('[ANSUDHA] Registration Error:', err);
       setButtonLoading(submitBtn, false);
       showFormStatus(
         formStatus,
-        "An unexpected error occurred. Please try again in a moment.",
+        "An unexpected error occurred. Please check your connection and try again.",
         'error'
       );
     }
   });
-
-  // ==========================================
-  // STEP 2: 4-DIGIT OTP INPUT INTERACTIONS
-  // ==========================================
-  otpBoxes.forEach((box, index) => {
-    if (!box) return;
-
-    // Handle character entry and auto-advance
-    box.addEventListener('input', (e) => {
-      const val = e.target.value.replace(/\D/g, '');
-      e.target.value = val;
-
-      if (val) {
-        box.classList.add('filled');
-        // Advance to next box
-        if (index < otpBoxes.length - 1) {
-          otpBoxes[index + 1].focus();
-        } else {
-          // If 4th digit entered, check if all 4 are filled
-          const fullCode = getEnteredOtp();
-          if (fullCode.length === 4) {
-            triggerOtpVerification();
-          }
-        }
-      } else {
-        box.classList.remove('filled');
-      }
-    });
-
-    // Handle Backspace navigation
-    box.addEventListener('keydown', (e) => {
-      if (e.key === 'Backspace' && !box.value && index > 0) {
-        otpBoxes[index - 1].focus();
-      }
-    });
-
-    // Handle Paste (e.g. user copies 4-digit code from email/SMS)
-    box.addEventListener('paste', (e) => {
-      e.preventDefault();
-      const pasteText = (e.clipboardData || window.clipboardData).getData('text');
-      const digits = pasteText.replace(/\D/g, '').substring(0, 4);
-
-      if (digits) {
-        for (let i = 0; i < digits.length && i < otpBoxes.length; i++) {
-          otpBoxes[i].value = digits[i];
-          otpBoxes[i].classList.add('filled');
-        }
-        const nextIndex = Math.min(digits.length, otpBoxes.length - 1);
-        otpBoxes[nextIndex].focus();
-
-        if (digits.length === 4) {
-          triggerOtpVerification();
-        }
-      }
-    });
-  });
-
-  // Get combined 4-digit OTP code string
-  function getEnteredOtp() {
-    return otpBoxes.map(b => (b ? b.value.trim() : '')).join('');
-  }
-
-  // Clear and reset OTP inputs
-  function resetOtpInputs() {
-    otpBoxes.forEach(b => {
-      if (b) {
-        b.value = '';
-        b.classList.remove('filled');
-      }
-    });
-    hideFormStatus(otpStatus);
-  }
-
-  // Trigger Verification
-  async function triggerOtpVerification() {
-    if (!pendingSubmission) return;
-
-    const code = getEnteredOtp();
-    if (code.length < 4) {
-      showFormStatus(otpStatus, "Please enter all 4 digits of your verification code.", 'error');
-      return;
-    }
-
-    setButtonLoading(verifyOtpBtn, true, 'VERIFYING...');
-    hideFormStatus(otpStatus);
-
-    try {
-      const result = await window.AnsudhaSupabase.verifyOtp({
-        contact: pendingSubmission.target,
-        enteredOtp: code,
-        subscriberData: pendingSubmission.formData
-      });
-
-      if (result.success) {
-        // Save to sessionStorage for personalized success page
-        try {
-          sessionStorage.setItem('ansudha_subscriber', JSON.stringify({
-            name: pendingSubmission.formData.fullName,
-            email: pendingSubmission.formData.email
-          }));
-        } catch (_) {}
-
-        // Navigate to success page
-        const params = new URLSearchParams();
-        params.set('name', pendingSubmission.formData.fullName);
-        if (pendingSubmission.formData.email) params.set('email', pendingSubmission.formData.email);
-        
-        window.location.href = `success.html?${params.toString()}`;
-      } else {
-        setButtonLoading(verifyOtpBtn, false, 'VERIFY & CONFIRM');
-        showFormStatus(
-          otpStatus,
-          result.error || "Invalid verification code. Please check your inbox/messages and try again.",
-          'error'
-        );
-        resetOtpInputs();
-        if (otpBoxes[0]) otpBoxes[0].focus();
-      }
-    } catch (err) {
-      console.error('[ANSUDHA] Verification Error:', err);
-      setButtonLoading(verifyOtpBtn, false, 'VERIFY & CONFIRM');
-      showFormStatus(
-        otpStatus,
-        "Verification service error. Please try again.",
-        'error'
-      );
-    }
-  }
-
-  // Handle OTP form submit button
-  otpForm.addEventListener('submit', (e) => {
-    e.preventDefault();
-    triggerOtpVerification();
-  });
-
-  // ==========================================
-  // RESEND OTP TIMER & ACTION
-  // ==========================================
-  function startResendTimer() {
-    let timeLeft = 60;
-    if (resendOtpBtn) {
-      resendOtpBtn.disabled = true;
-      resendOtpBtn.innerHTML = `Resend in <span id="resend-timer">${timeLeft}</span>s`;
-    }
-
-    if (resendInterval) clearInterval(resendInterval);
-
-    resendInterval = setInterval(() => {
-      timeLeft--;
-      const timerSpan = document.getElementById('resend-timer');
-      if (timerSpan) timerSpan.textContent = timeLeft;
-
-      if (timeLeft <= 0) {
-        clearInterval(resendInterval);
-        if (resendOtpBtn) {
-          resendOtpBtn.disabled = false;
-          resendOtpBtn.textContent = 'Resend Code';
-        }
-      }
-    }, 1000);
-  }
-
-  if (resendOtpBtn) {
-    resendOtpBtn.addEventListener('click', async () => {
-      if (!pendingSubmission || resendOtpBtn.disabled) return;
-
-      resendOtpBtn.disabled = true;
-      resendOtpBtn.textContent = 'Resending...';
-      hideFormStatus(otpStatus);
-
-      try {
-        const result = await window.AnsudhaSupabase.requestOtp(pendingSubmission.formData);
-        if (result.success) {
-          showFormStatus(
-            otpStatus,
-            `A new 4-digit code has been dispatched to ${result.maskedTarget || pendingSubmission.target}.`,
-            'info'
-          );
-          resetOtpInputs();
-          if (otpBoxes[0]) otpBoxes[0].focus();
-          startResendTimer();
-        } else {
-          showFormStatus(otpStatus, result.error || "Unable to resend code. Please try again.", 'error');
-          resendOtpBtn.disabled = false;
-          resendOtpBtn.textContent = 'Resend Code';
-        }
-      } catch (err) {
-        console.error('[ANSUDHA] Resend Error:', err);
-        showFormStatus(otpStatus, "Failed to resend code. Please check your connection.", 'error');
-        resendOtpBtn.disabled = false;
-        resendOtpBtn.textContent = 'Resend Code';
-      }
-    });
-  }
-
-  // ==========================================
-  // BACK BUTTON: RETURN TO STEP 1
-  // ==========================================
-  if (otpBackBtn) {
-    otpBackBtn.addEventListener('click', () => {
-      if (resendInterval) clearInterval(resendInterval);
-      stepOtp.style.display = 'none';
-      stepRegistration.style.display = 'block';
-      hideFormStatus(formStatus);
-      setButtonLoading(submitBtn, false);
-      if (emailInput) {
-        emailInput.focus();
-      }
-    });
-  }
 }
 
 /**
- * Field Validation Helpers
+ * Rate-Limiting Helpers (stops automated repeat loops in the browser)
+ */
+function getRecentAttempts() {
+  try {
+    const raw = localStorage.getItem(RATE_LIMIT_KEY);
+    const list = raw ? JSON.parse(raw) : [];
+    const cutoff = Date.now() - RATE_LIMIT_WINDOW_MS;
+    return Array.isArray(list) ? list.filter(ts => typeof ts === 'number' && ts > cutoff) : [];
+  } catch {
+    return [];
+  }
+}
+
+function isRateLimited() {
+  return getRecentAttempts().length >= RATE_LIMIT_MAX_ATTEMPTS;
+}
+
+function recordSubmissionAttempt() {
+  try {
+    const recent = getRecentAttempts();
+    recent.push(Date.now());
+    localStorage.setItem(RATE_LIMIT_KEY, JSON.stringify(recent));
+  } catch (_) {}
+}
+
+/**
+ * Field & Anti-Fake Validation Helpers
  */
 function validateName(input, errorEl) {
-  const value = input.value.trim();
+  const value = input.value.trim().replace(/\s+/g, ' ');
+
   if (!value) {
     showFieldError(input, errorEl, "Please enter your full name.");
     return false;
   }
+
   if (value.length < 2) {
     showFieldError(input, errorEl, "Name must be at least 2 characters.");
     return false;
   }
+
+  if (value.length > 80) {
+    showFieldError(input, errorEl, "Name is too long. Please keep it under 80 characters.");
+    return false;
+  }
+
+  // Block URLs / spam links in name field
+  if (/(https?:\/\/|www\.|\.(com|in|org|net|io|xyz|co)\b)/i.test(value)) {
+    showFieldError(input, errorEl, "Links or URLs are not allowed in the name field.");
+    return false;
+  }
+
+  // Block digits inside names
+  if (/\d/.test(value)) {
+    showFieldError(input, errorEl, "Please enter a valid name using letters only (no numbers).");
+    return false;
+  }
+
+  // Allow letters, spaces, dots, apostrophes, and hyphens; require at least 2 letters
+  if (!/^[\p{L}\s.'-]+$/u.test(value) || (value.match(/\p{L}/gu) || []).length < 2) {
+    showFieldError(input, errorEl, "Please enter a valid full name without special symbols.");
+    return false;
+  }
+
+  // Block gibberish repeated characters like "aaaa" or "zzzz"
+  if (/(.)\1{3,}/i.test(value)) {
+    showFieldError(input, errorEl, "Please enter your real full name.");
+    return false;
+  }
+
   clearFieldError(input, errorEl);
   return true;
 }
 
 function validateEmailFormat(input, errorEl) {
-  const value = input.value.trim();
-  // RFC 5322 standard compliant regex
-  const emailRegex = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+$/;
+  const value = input.value.trim().toLowerCase();
 
-  if (!emailRegex.test(value)) {
+  if (!value) {
+    showFieldError(input, errorEl, "Please enter your email address.");
+    return false;
+  }
+
+  const emailRegex = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+$/;
+  if (!emailRegex.test(value) || value.includes('..')) {
     showFieldError(input, errorEl, "Please enter a valid email address (e.g. name@domain.com).");
     return false;
   }
-  clearFieldError(input, errorEl);
-  return true;
-}
 
-function validatePhoneFormat(input, errorEl) {
-  const value = input.value.replace(/[\s-]/g, '').trim();
-  const phoneRegex = /^[0-9]{7,15}$/;
+  const [localPart, domain] = value.split('@');
+  const tld = domain.split('.').pop() || '';
 
-  if (!phoneRegex.test(value)) {
-    showFieldError(input, errorEl, "Please enter a valid phone number (7 to 15 digits).");
+  if (localPart.length < 2 || tld.length < 2) {
+    showFieldError(input, errorEl, "Please enter a complete, valid email address.");
     return false;
   }
+
+  // Catch common typos (e.g. gmial.com -> gmail.com)
+  if (EMAIL_TYPO_SUGGESTIONS[domain]) {
+    const suggestedDomain = EMAIL_TYPO_SUGGESTIONS[domain];
+    showFieldError(
+      input,
+      errorEl,
+      `Did you mean ${localPart}@${suggestedDomain}? Please check the spelling.`
+    );
+    return false;
+  }
+
+  // Block disposable / temporary email providers
+  if (DISPOSABLE_EMAIL_DOMAINS.has(domain)) {
+    showFieldError(
+      input,
+      errorEl,
+      "Temporary or disposable email addresses are not allowed. Please use a genuine email."
+    );
+    return false;
+  }
+
+  // Block obvious fake / placeholder combinations (e.g. test@test.com, fake@gmail.com)
+  const domainRoot = domain.split('.')[0];
+  if (FAKE_LOCAL_WORDS.has(localPart) && (localPart === domainRoot || FAKE_LOCAL_WORDS.has(domainRoot))) {
+    showFieldError(input, errorEl, "Please enter your real email address to join the waiting list.");
+    return false;
+  }
+
+  if (/(.)\1{5,}/.test(localPart)) {
+    showFieldError(input, errorEl, "This email looks invalid. Please enter a real email address.");
+    return false;
+  }
+
   clearFieldError(input, errorEl);
   return true;
 }
@@ -491,13 +389,7 @@ function setButtonLoading(btn, isLoading, loadingText = 'PROCESSING...') {
   } else {
     btn.disabled = false;
     btn.classList.remove('loading');
-    if (btnText) {
-      if (btn.id === 'verify-otp-btn') {
-        btnText.textContent = 'VERIFY & CONFIRM';
-      } else {
-        btnText.textContent = 'JOIN THE WAITING LIST';
-      }
-    }
+    if (btnText) btnText.textContent = 'JOIN THE WAITING LIST';
   }
 }
 
@@ -511,44 +403,35 @@ function initSuccessPage() {
   const userEmailElement = document.getElementById('subscriber-email');
   const shareBtn = document.getElementById('share-btn');
 
-  // Retrieve query params or sessionStorage
   const urlParams = new URLSearchParams(window.location.search);
   let name = urlParams.get('name');
   let email = urlParams.get('email');
-  let phone = urlParams.get('phone');
 
-  if (!name || (!email && !phone)) {
+  if (!name || !email) {
     try {
       const stored = sessionStorage.getItem('ansudha_subscriber');
       if (stored) {
         const parsed = JSON.parse(stored);
         name = name || parsed.name;
         email = email || parsed.email;
-        phone = phone || parsed.phone;
       }
     } catch {
       // Ignore
     }
   }
 
-  // Personalize message if name exists
   if (name && userNameElement) {
     userNameElement.textContent = name;
   }
 
   if (userEmailElement) {
-    if (email && phone) {
-      userEmailElement.textContent = `A confirmation has been reserved for ${email} & ${phone}.`;
-    } else if (email) {
+    if (email) {
       userEmailElement.textContent = `A confirmation has been reserved for ${email}.`;
-    } else if (phone) {
-      userEmailElement.textContent = `A confirmation has been reserved for ${phone}.`;
     } else {
       userEmailElement.textContent = 'Your spot on the waiting list has been reserved.';
     }
   }
 
-  // Share with friends button
   if (shareBtn) {
     shareBtn.addEventListener('click', async (e) => {
       e.preventDefault();
@@ -565,7 +448,6 @@ function initSuccessPage() {
           // User canceled share
         }
       } else {
-        // Fallback: Copy link to clipboard
         try {
           await navigator.clipboard.writeText(shareData.url);
           const originalText = shareBtn.textContent;

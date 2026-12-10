@@ -23,7 +23,7 @@
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,100..1000;1,9..40,100..1000&family=EB+Garamond:ital,wght@0,400..800;1,400..800&family=Google+Sans:ital,opsz,wght@0,17..18,400..700;1,17..18,400..700&family=Open+Sans:ital,wght@0,300..800;1,300..800&family=Yatra+One&display=swap" rel="stylesheet">
 
   <!-- Master Stylesheet -->
-  <link rel="stylesheet" href="css/style.css?v=3.9">
+  <link rel="stylesheet" href="css/style.css?v=4.0">
 </head>
 <body>
 
@@ -139,6 +139,18 @@
                     <span id="email-error" class="field-error" aria-live="polite"></span>
                   </div>
 
+                  <!-- Honeypot Anti-Bot Field (hidden from humans, traps automated bots) -->
+                  <div class="hp-trap" aria-hidden="true">
+                    <label for="website-url">Website</label>
+                    <input
+                      type="text"
+                      id="website-url"
+                      name="website_url"
+                      tabindex="-1"
+                      autocomplete="off"
+                    >
+                  </div>
+
                   <!-- Submit Button -->
                   <button type="submit" id="submit-btn" class="submit-btn">
                     <span class="btn-spinner" aria-hidden="true"></span>
@@ -149,99 +161,6 @@
                   <p class="form-footer-guarantee">
                     <span>🔒</span> Your information is kept strictly private. Zero spam.
                   </p>
-
-                </form>
-              </div>
-
-              <!-- STEP 2: 4-DIGIT OTP VERIFICATION CARD -->
-              <div id="step-otp" class="card-step" style="display: none;">
-                <div class="card-header">
-                  <h2 class="card-title">Enter Verification Code</h2>
-                  <p class="card-subtitle">
-                    We have sent a 4-digit code to <span id="otp-target-display" class="otp-target-highlight">your email</span>.
-                  </p>
-                </div>
-
-                <!-- OTP Status Alert -->
-                <div id="otp-status" class="form-status" role="alert" aria-live="polite"></div>
-
-                <!-- Spam / Promotions Folder Guidance Notice with Sliding Shining Sweep -->
-                <div class="otp-folder-hint" role="note">
-                  <svg class="folder-hint-icon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
-                    <circle cx="12" cy="12" r="10"></circle>
-                    <line x1="12" y1="16" x2="12" y2="12"></line>
-                    <line x1="12" y1="8" x2="12.01" y2="8"></line>
-                  </svg>
-                  <span class="folder-hint-text">
-                    Can't find the email? Please check your <strong>Spam</strong> or <strong>Promotions</strong> folder!
-                  </span>
-                </div>
-
-                <!-- OTP Form -->
-                <form id="otp-form" class="otp-form" novalidate>
-                  
-                  <div class="otp-inputs-row" aria-label="Enter 4-digit verification code">
-                    <input 
-                      type="text" 
-                      id="otp-1" 
-                      class="otp-box" 
-                      inputmode="numeric" 
-                      pattern="[0-9]*" 
-                      maxlength="1" 
-                      autocomplete="one-time-code" 
-                      aria-label="First digit" 
-                      required
-                    >
-                    <input 
-                      type="text" 
-                      id="otp-2" 
-                      class="otp-box" 
-                      inputmode="numeric" 
-                      pattern="[0-9]*" 
-                      maxlength="1" 
-                      aria-label="Second digit" 
-                      required
-                    >
-                    <input 
-                      type="text" 
-                      id="otp-3" 
-                      class="otp-box" 
-                      inputmode="numeric" 
-                      pattern="[0-9]*" 
-                      maxlength="1" 
-                      aria-label="Third digit" 
-                      required
-                    >
-                    <input 
-                      type="text" 
-                      id="otp-4" 
-                      class="otp-box" 
-                      inputmode="numeric" 
-                      pattern="[0-9]*" 
-                      maxlength="1" 
-                      aria-label="Fourth digit" 
-                      required
-                    >
-                  </div>
-
-                  <!-- Verify Button -->
-                  <button type="submit" id="verify-otp-btn" class="submit-btn">
-                    <span class="btn-spinner" aria-hidden="true"></span>
-                    <span class="btn-text">VERIFY & CONFIRM</span>
-                  </button>
-
-                  <!-- Secondary Actions: Resend Code & Back Button -->
-                  <div class="otp-secondary-actions">
-                    <p class="otp-resend-text">
-                      Didn't receive the code? 
-                      <button type="button" id="resend-otp-btn" class="resend-link" disabled>
-                        Resend in <span id="resend-timer">60</span>s
-                      </button>
-                    </p>
-                    <button type="button" id="otp-back-btn" class="otp-back-link">
-                      ← Edit details
-                    </button>
-                  </div>
 
                 </form>
               </div>
@@ -292,11 +211,8 @@
   <script src="js/env.ids.js?v=2.0"></script>
   <script src="js/env.keys.js?v=2.0"></script>
 
-  <!-- EmailJS Browser SDK (Direct Real Email Delivery to Gmail) -->
-  <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
-
-  <!-- JavaScript Backend & Main Controllers (Cache-busted v3.9) -->
-  <script src="js/supabase.js?v=3.9"></script>
-  <script src="js/main.js?v=3.9"></script>
+  <!-- JavaScript Backend & Main Controllers (Cache-busted v4.0) -->
+  <script src="js/supabase.js?v=4.0"></script>
+  <script src="js/main.js?v=4.0"></script>
 </body>
 </html>
