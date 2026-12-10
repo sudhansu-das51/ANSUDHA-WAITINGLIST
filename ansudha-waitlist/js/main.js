@@ -87,7 +87,7 @@ function initWaitlistLandingPage() {
     resetOtpInputs();
     if (resendOtpBtn) {
       resendOtpBtn.disabled = true;
-      resendOtpBtn.innerHTML = 'Resend in <span id="resend-timer">30</span>s';
+      resendOtpBtn.innerHTML = 'Resend in <span id="resend-timer">60</span>s';
     }
 
     // 5. Restore Step 1 view & hide OTP Step 2
@@ -333,7 +333,7 @@ function initWaitlistLandingPage() {
   // RESEND OTP TIMER & ACTION
   // ==========================================
   function startResendTimer() {
-    let timeLeft = 30;
+    let timeLeft = 60;
     if (resendOtpBtn) {
       resendOtpBtn.disabled = true;
       resendOtpBtn.innerHTML = `Resend in <span id="resend-timer">${timeLeft}</span>s`;
