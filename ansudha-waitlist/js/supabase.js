@@ -259,7 +259,7 @@ const LocalWaitlistStore = {
  * @param {string} [data.email]
  * @param {string} [data.countryCode]
  * @param {string} [data.phone]
- * @returns {Promise<{success: boolean, channel?: string, target?: string, maskedTarget?: string, devOtp?: string, isDuplicate?: boolean, error?: string}>}
+ * @returns {Promise<{success: boolean, channel?: string, target?: string, maskedTarget?: string, isDuplicate?: boolean, error?: string}>}
  */
 async function requestOtp({ fullName, email = '', countryCode = '+91', phone = '' }) {
   const normalizedEmail = (email || '').trim().toLowerCase();
@@ -273,7 +273,7 @@ async function requestOtp({ fullName, email = '', countryCode = '+91', phone = '
 
   const channel = hasBoth ? 'both' : (hasEmail ? 'email' : 'sms');
   const target = hasEmail ? normalizedEmail : `${countryCode}${normalizedPhone}`;
-  
+
   // Format user-facing target string
   let maskedTarget = '';
   if (hasBoth) {
@@ -284,35 +284,7 @@ async function requestOtp({ fullName, email = '', countryCode = '+91', phone = '
     maskedTarget = maskContact(countryCode + normalizedPhone, 'sms');
   }
 
-  // Generate secure 4-digit code (1000 - 9999)
-  const otpCode = Math.floor(1000 + Math.random() * 9000).toString();
-
-  // Print OTP log in browser console for monitoring
-  console.log(
-    `%c🔑 [ANSUDHA OTP CODE]: ${otpCode} %c(Dispatched to ${target} via ${channel.toUpperCase()})`,
-    'background: #5D1317; color: #F5F2B3; font-size: 15px; font-weight: bold; padding: 4px 10px; border-radius: 4px; border: 1px solid #B66A0A;',
-    'color: #5D1317; font-weight: bold;'
-  );
-
-  // Save in local session store for immediate verification matching
-  if (hasEmail) LocalWaitlistStore.saveOtp(normalizedEmail, otpCode);
-  if (hasPhone) LocalWaitlistStore.saveOtp(`${countryCode}${normalizedPhone}`, otpCode);
-  LocalWaitlistStore.saveOtp(target, otpCode);
-
-  // ==========================================
-  // DISPATCH REAL SMS & REAL EMAIL
-  // ==========================================
-  // 1. Send Real SMS if mobile number entered
-  if (hasPhone) {
-    sendRealSmsOtp({ phone: normalizedPhone, countryCode, otp: otpCode });
-  }
-
-  // 2. Send Real Email if email address entered
-  if (hasEmail) {
-    sendRealEmailOtp({ name: normalizedName, email: normalizedEmail, otp: otpCode });
-  }
-
-  // Check demo mode if Supabase credentials are empty
+  // 1. Duplicate Check BEFORE sending OTP (prevents wasted EmailJS quota)
   if (!isSupabaseConfigured()) {
     if (LocalWaitlistStore.exists({ email: normalizedEmail, phone: normalizedPhone })) {
       return {
@@ -321,27 +293,15 @@ async function requestOtp({ fullName, email = '', countryCode = '+91', phone = '
         error: "You are already on our waiting list! We will notify you when we go live."
       };
     }
-
-    return {
-      success: true,
-      channel,
-      target,
-      maskedTarget,
-      devOtp: otpCode
-    };
-  }
-
-  // --- LIVE SUPABASE INTEGRATION ---
-  try {
-    // 1. First check if contact already exists in database
-    let duplicateCheckUrl = `${SUPABASE_CONFIG.url}/rest/v1/${SUPABASE_CONFIG.tableName}?select=id&limit=1`;
-    if (normalizedEmail) {
-      duplicateCheckUrl += `&email=eq.${encodeURIComponent(normalizedEmail)}`;
-    } else if (normalizedPhone) {
-      duplicateCheckUrl += `&phone=eq.${encodeURIComponent(normalizedPhone)}&country_code=eq.${encodeURIComponent(countryCode)}`;
-    }
-
+  } else {
     try {
+      let duplicateCheckUrl = `${SUPABASE_CONFIG.url}/rest/v1/${SUPABASE_CONFIG.tableName}?select=id&limit=1`;
+      if (normalizedEmail) {
+        duplicateCheckUrl += `&email=eq.${encodeURIComponent(normalizedEmail)}`;
+      } else if (normalizedPhone) {
+        duplicateCheckUrl += `&phone=eq.${encodeURIComponent(normalizedPhone)}&country_code=eq.${encodeURIComponent(countryCode)}`;
+      }
+
       const checkRes = await fetch(duplicateCheckUrl, {
         headers: {
           'apikey': SUPABASE_CONFIG.anonKey,
@@ -361,50 +321,42 @@ async function requestOtp({ fullName, email = '', countryCode = '+91', phone = '
     } catch (_) {
       // Non-blocking duplicate pre-check
     }
-
-    // 2. Local session store manages OTP verification seamlessly
-
-    // 3. Dispatch OTP Notification via Edge Function (Only if Fast2SMS/EmailJS are not configured)
-    const hasClientDispatch = Boolean(NOTIFICATION_CONFIG.fast2SmsApiKey || NOTIFICATION_CONFIG.emailJs.serviceId);
-    if (!hasClientDispatch && SUPABASE_CONFIG.edgeFunctionUrl) {
-      try {
-        fetch(SUPABASE_CONFIG.edgeFunctionUrl, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'apikey': SUPABASE_CONFIG.anonKey
-          },
-          body: JSON.stringify({
-            type: 'otp_verification',
-            fullName: normalizedName,
-            email: normalizedEmail,
-            countryCode,
-            phone: normalizedPhone,
-            otp: otpCode,
-            channel
-          })
-        }).catch(() => {});
-      } catch (_) {}
-    }
-
-    return {
-      success: true,
-      channel,
-      target,
-      maskedTarget,
-      devOtp: otpCode
-    };
-  } catch (err) {
-    console.error('[ANSUDHA] requestOtp network error:', err);
-    // Even if Supabase network hiccups, fallback gracefully with session OTP so user is never blocked
-    return {
-      success: true,
-      channel,
-      target,
-      maskedTarget,
-      devOtp: otpCode
-    };
   }
+
+  // 2. Generate 4-digit verification code (1000 - 9999)
+  const otpCode = Math.floor(1000 + Math.random() * 9000).toString();
+
+  // Save in local session store for immediate verification matching
+  if (hasEmail) LocalWaitlistStore.saveOtp(normalizedEmail, otpCode);
+  if (hasPhone) LocalWaitlistStore.saveOtp(`${countryCode}${normalizedPhone}`, otpCode);
+  LocalWaitlistStore.saveOtp(target, otpCode);
+
+  // 3. Dispatch Real Email / SMS OTP
+  if (hasPhone) {
+    sendRealSmsOtp({ phone: normalizedPhone, countryCode, otp: otpCode });
+  }
+
+  if (hasEmail) {
+    const emailDispatch = await sendRealEmailOtp({
+      name: normalizedName,
+      email: normalizedEmail,
+      otp: otpCode
+    });
+
+    if (!emailDispatch.success) {
+      return {
+        success: false,
+        error: "Unable to send the verification email right now. Please try again in a moment."
+      };
+    }
+  }
+
+  return {
+    success: true,
+    channel,
+    target,
+    maskedTarget
+  };
 }
 
 /**
@@ -539,28 +491,6 @@ async function registerSubscriber({ fullName, email = '', countryCode = '+91', p
 
     // Success response from PostgREST with return=minimal is 201 Created (no body)
     if (response.status === 201 || response.ok) {
-      // Optional: Trigger Edge Function email if configured
-      if (SUPABASE_CONFIG.edgeFunctionUrl) {
-        try {
-          fetch(SUPABASE_CONFIG.edgeFunctionUrl, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'apikey': SUPABASE_CONFIG.anonKey
-            },
-            body: JSON.stringify({
-              type: 'registration_confirmation',
-              email: normalizedEmail,
-              fullName: normalizedName,
-              countryCode,
-              phone: normalizedPhone
-            })
-          }).catch(err => console.warn('Non-blocking email trigger error:', err));
-        } catch (e) {
-          // Non-blocking error
-        }
-      }
-
       return {
         success: true,
         mode: 'live'
