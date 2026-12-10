@@ -1,9 +1,16 @@
 {
-  "cleanUrls": true,
   "rewrites": [
     {
       "source": "/",
       "destination": "/ansudha-waitlist/index.html"
+    },
+    {
+      "source": "/success",
+      "destination": "/ansudha-waitlist/success.html"
+    },
+    {
+      "source": "/success.html",
+      "destination": "/ansudha-waitlist/success.html"
     },
     {
       "source": "/(.*)",
@@ -11,4 +18,3 @@
     }
   ]
 }
-
